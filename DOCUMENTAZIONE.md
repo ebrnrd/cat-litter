@@ -90,7 +90,7 @@ Il setaccio è un piccolo spazio fisico nel pannello laterale.
    - il setaccio oscilla, il mucchio si allarga e i granelli cadono dalla rete, accumulandosi in un mucchietto sotto;
    - c'è anche un setacciamento passivo lento, che migliora col potenziamento *Setaccio*.
 3. **Scoperta:** quando il mucchio sopra un oggetto scende sotto metà della sua altezza, l'oggetto viene **rivelato** con un lampo (colori invertiti), un piccolo ingrandimento, un'etichetta con nome e valore e un arpeggio sonoro.
-4. **Raccolta:** si clicca l'oggetto, oppure si usa *Raccogli tutto*. Quando si fa un nuovo scavo, gli oggetti già scoperti vengono raccolti in automatico, tranne i clump di pipì (si decide sempre a mano se aprirli). Gli oggetti ancora sepolti restano dove sono.
+4. **Raccolta:** si clicca l'oggetto, oppure si usa *Raccogli tutto*. Niente finisce nel bottino da solo: anche facendo nuovi scavi, gli oggetti restano nel setaccio finché il giocatore non li raccoglie.
 
 Si può scavare anche con la sabbia ancora nel setaccio: quella nuova si **aggiunge** al mucchio. Il setaccio però ha una **capienza** (1200 granelli, `SIEVE_MAX`, contando anche quelli in versamento). Se lo spazio non basta per uno scavo intero, la paletta prende solo la parte che ci sta e il resto della sabbia rimane nella lettiera. Quando lo spazio libero scende sotto 40 granelli il setaccio è **pieno**: non si scava finché non lo si scuote, e la riga sotto il setaccio lo segnala. Così scavare tanto ha senso solo se si setaccia altrettanto in fretta, e il potenziamento *Setaccio* (setacciamento automatico) diventa più utile.
 
@@ -392,7 +392,7 @@ per ogni coppia di celle adiacenti (i, j):
 2. Per ogni cella: `r = min(h, profondità)`; il volume possibile è `V = Σr` e i granelli voluti sono `min(SCOOP_MAX, round(V × 7))`. Se il setaccio ha meno spazio (`sieveRoom()`), si prende solo la frazione `parte = granelli che entrano / granelli voluti`: ogni cella perde `r × parte`.
 3. Un oggetto è **preso** se il suo centro è nell'area (±0.3) **e** `z ≥ altezza_dopo − 0.35`, cioè se lo scavo è arrivato al suo livello.
 4. Effetti: rettangolo che si allarga, schizzi di granelli, suono.
-5. `loadSieve(granelli, presi)`: i granelli si aggiungono a quelli da versare (`pourQ`), gli oggetti scoperti (tranne i clump di pipì) vanno nel bottino.
+5. `loadSieve(granelli, presi)`: i granelli si aggiungono a quelli da versare (`pourQ`) e gli oggetti presi si aggiungono a quelli già nel setaccio, che restano dove sono.
 
 Lo scavo è bloccato quando `sieveFull()`, cioè quando restano meno di `SIEVE_MIN_ROOM` granelli di spazio. Il carico del setaccio (`sieveLoad()`) è mucchio + `pourQ` + granelli in caduta sopra la rete.
 

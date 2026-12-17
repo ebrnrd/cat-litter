@@ -392,9 +392,7 @@ const sieveFull = () => sieveRoom() < SIEVE_MIN_ROOM;
 function sieveBusy(){ return SV.pourQ > 0 || heapTotal() > 0 || SV.parts.some(p => !p.out) || SV.items.some(s => !s.landed); }
 function loadSieve(grains, items){ // la sabbia nuova si aggiunge a quella già nel setaccio
   if (!sieveBusy()) SV.bot.fill(0); // setaccio vuoto: si riparte con un mucchietto pulito sotto
-  // gli oggetti già scoperti si raccolgono da soli, tranne i clump di pipì: lì decide il giocatore
-  const auto = s => s.revealed && s.it.kind !== 'clump', done = SV.items.filter(auto), left = SV.items.filter(s => !auto(s));
-  SV.items = done; collectAll(true); SV.items = left;
+  // gli oggetti già nel setaccio restano lì finché il giocatore non li raccoglie
   SV.pourQ += grains; SV.pourCx = SV.W/2 + gauss()*50;
   items.forEach((it, i) => { const p = 5, w = it.bmp[0].length*p, h = it.bmp.length*p;
     SV.items.push({it, p, w, h, x:clamp(SV.pourCx + gauss()*90 - w/2, SV.x0+2, SV.x0+SV.n*SV.cw-w-2), y:-h - i*25 - rnd(10,60), vy:0, landed:false, revealed:false, pop:0, jig:0}); });
