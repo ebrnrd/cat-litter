@@ -84,7 +84,7 @@ Stato: **primo draft giocabile** · File: [`index.html`](index.html) (unico file
 
 Il setaccio è un piccolo spazio fisico nel pannello laterale.
 
-1. **Versamento:** la sabbia raccolta cade dall'alto e forma un **mucchio** sopra la rete. Gli oggetti cadono insieme alla sabbia e restano **nascosti** sotto il mucchio.
+1. **Versamento:** la sabbia raccolta cade dall'alto e forma un **mucchio** sopra la rete. Gli oggetti cadono insieme alla sabbia e restano **nascosti** sotto il mucchio. Non si sovrappongono: si appoggiano alla rete o l'uno sull'altro, senza mai ruotare, e la pila si allarga da sola (7.4).
 2. **Scuotimento:**
    - si trascina il mouse sul setaccio, lo si muove sopra il setaccio **o sopra la lettiera**, oppure si tiene premuto SPAZIO;
    - il setaccio oscilla, il mucchio si allarga e i granelli cadono dalla rete, accumulandosi in un mucchietto sotto;
@@ -270,7 +270,7 @@ Tutti i suoni sono sintetizzati con la Web Audio API, senza file audio. L'`Audio
   SOUND            AudioContext, noise(), tone(), sfx.*
   ITEMS            poopBmp, blob, pickTier, makeTreasure, genItem, bump
   BOX              newBox, packBox, startBox, buySand, relax, layout, footprint, input, scoop
-  SIEVE            SV, sieveLoad/Room/Full, loadSieve, landGrain, drainOne, updateSieve, input, collectAll
+  SIEVE            SV, sieveLoad/Room/Full, loadSieve, landGrain, itemPhysics, slide, drainOne, updateSieve, input, collectAll
   CLUMP DI PIPÌ    CL, openClump, hitClump, keepClump, endClump, drawClump
   DRAW             drawBmp, drawBox, drawSieve, strokeRect, dashRect
   UI               updateStats, renderUI (HTML di bottino, negozio, catalogo), click
@@ -420,7 +420,15 @@ Lo scavo è bloccato quando `sieveFull()`, cioè quando restano meno di `SIEVE_M
   - SPAZIO o il tasto tenuto aggiungono 0.35 per frame;
   - decade ×0.9 per frame;
   - l'oscillazione è `shakeX = sin(55t) × min(5, 1.6E)`.
-- **Scoperta:** un oggetto atterrato viene rivelato quando la colonna più alta sotto di lui è più bassa di metà della sua altezza e il versamento è finito.
+- **Fisica degli oggetti** (`itemPhysics`, a ogni frame): ogni oggetto è un rettangolo grande quanto il suo sprite e **non ruota mai**.
+  1. *Separazione:* due oggetti che si compenetrano (sovrapposizione verticale oltre 1 px) si spingono via in orizzontale, al massimo 3 px per frame; se uno è contro il bordo, si sposta solo l'altro.
+  2. *Gravità e appoggio:* dal basso verso l'alto, ogni oggetto cade (0.4 per frame) fino al primo appoggio sotto di lui: la rete oppure la cima di un oggetto che si sovrappone in orizzontale. Così gli oggetti si impilano invece di sovrapporsi.
+  3. *Il mucchio si allarga:* un oggetto appoggiato su un solo oggetto, o non centrato tra quelli che lo reggono, scivola via dal loro centro (0.35 px per frame, 0.9 se sporge oltre il bordo, + 0.15·E scuotendo) e ricade quando perde l'appoggio. Resta fermo solo se è incastrato tra due oggetti.
+  4. *Scuotimento:* gli oggetti appoggiati scivolano di `shakeX × 0.05 × caso`.
+  - Gli spostamenti orizzontali passano da `slide`, che si ferma contro un oggetto di fianco o contro il bordo.
+  - Il tonfo suona al primo atterraggio e quando un oggetto ricade da una certa altezza.
+  - Gli sprite si disegnano a coordinate intere, mai a metà pixel.
+- **Scoperta:** un oggetto atterrato viene rivelato quando la sabbia che lo copre (colonna più alta sotto di lui, meno l'altezza a cui poggia) è meno di metà della sua altezza e il versamento è finito. Un oggetto in cima a una pila si scopre quindi prima di quelli sotto.
 - **Click o trascinamento:** se il puntatore si muove meno di 8 px è un click (raccogli, o apri il popup del clump di pipì), altrimenti è uno scuotimento.
 
 ### 7.5 Generazione dei clump di pipì (`blob`)

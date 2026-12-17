@@ -405,6 +405,49 @@ function landGrain(c){
   const s = Math.random() < 0.5 ? 1 : -1;
   for (let d=1; d<SV.n; d++) for (const cc of [c + d*s, c - d*s]) if (cc >= 0 && cc < SV.n && SV.col[cc] < SIEVE_COL_MAX){ SV.col[cc]++; return; }
 }
+// fisica degli oggetti nel setaccio: rettangoli che non ruotano mai e si appoggiano alla rete o l'uno sull'altro
+const sxMin = () => SV.x0 + 1, sxMax = s => SV.x0 + SV.n*SV.cw - s.w - 1;
+const overlapX = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x); // > 0 se si sovrappongono in orizzontale
+// sposta s in orizzontale di dx, ma si ferma contro un oggetto che gli sta di fianco (o contro il bordo)
+function slide(s, dx){
+  if (!dx) return; let nx = clamp(s.x + dx, sxMin(), sxMax(s));
+  for (const o of SV.items){ if (o === s || Math.min(s.y + s.h, o.y + o.h) - Math.max(s.y, o.y) <= 1) continue;
+    if (dx > 0 && o.x >= s.x + s.w - 0.5) nx = Math.min(nx, Math.max(s.x, o.x - s.w));
+    else if (dx < 0 && o.x + o.w <= s.x + 0.5) nx = Math.max(nx, Math.min(s.x, o.x + o.w)); }
+  s.x = nx;
+}
+function itemPhysics(){
+  const its = SV.items;
+  // 1. separazione: due oggetti compenetrati si spingono via in orizzontale
+  for (let i=0;i<its.length;i++) for (let j=i+1;j<its.length;j++){ const a = its[i], b = its[j];
+    const ox = overlapX(a, b), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    if (ox <= 0 || oy <= 1) continue;
+    const ac = a.x + a.w/2, bc = b.x + b.w/2, d = ac < bc || (ac === bc && Math.random() < 0.5) ? 1 : -1, push = Math.min(ox/2 + 0.01, 3);
+    const na = clamp(a.x - d*push, sxMin(), sxMax(a)), moved = Math.abs(na - a.x); // se a è contro il bordo, spinge tutto b
+    a.x = na; b.x = clamp(b.x + d*(2*push - moved), sxMin(), sxMax(b)); }
+  // 2. gravità e appoggio, dal basso verso l'alto: chi sta sotto si assesta prima
+  const order = its.slice().sort((a, b) => (b.y + b.h) - (a.y + a.h));
+  for (const s of order){
+    if (s.landed) slide(s, SV.shakeX*0.05*Math.random()); // lo scuotimento li fa scivolare
+    let floor = SV.meshY - s.h, sup = null; // sup: gli oggetti su cui poggia
+    for (const o of its){
+      if (o === s || overlapX(s, o) <= 0.5 || o.y < s.y + s.h - 2) continue; // solo quelli sotto di lui
+      const f = o.y - s.h;
+      if (f < floor - 0.01){ floor = f; sup = [o]; } else if (sup && Math.abs(f - floor) <= 0.01) sup.push(o);
+    }
+    s.vy += 0.4; s.y += s.vy;
+    if (s.y >= floor){
+      if (!s.landed){ s.landed = true; sfx.land(); } else if (s.vy > 2.5) sfx.land();
+      s.y = floor; s.vy = 0;
+      // sopra altri oggetti: il mucchio si allarga, l'oggetto scivola via dal centro di chi lo regge
+      // (più in fretta se sporge o se si scuote); resta fermo solo se è incastrato in mezzo a due
+      if (sup){ const cx = s.x + s.w/2, mid = sup.reduce((a, o) => a + o.x + o.w/2, 0)/sup.length, off = cx - mid;
+        if (Math.abs(off) > 1.5 || sup.length === 1){
+          const edge = !sup.some(o => cx >= o.x && cx <= o.x + o.w);
+          slide(s, (off ? Math.sign(off) : (s.dir ||= Math.random() < 0.5 ? -1 : 1))*((edge ? 0.9 : 0.35) + SV.E*0.15)); } }
+    }
+  }
+}
 function addLabel(x, y, txt, big){ SV.labels.push({x, y, txt, t:1.8, big}); }
 function drainOne(){
   let best = -1;
@@ -435,13 +478,13 @@ function updateSieve(dt){
     else { if (p.y >= SV.H - SV.bot[c]*3 - 3){ SV.bot[c] = Math.min(16, SV.bot[c]+1); p.dead = true; } } }
   SV.parts = SV.parts.filter(p => !p.dead);
   // items
+  itemPhysics();
   for (const s of SV.items){
-    if (!s.landed){ s.vy += 0.4; s.y += s.vy; const rest = SV.meshY - s.h; if (s.y >= rest){ s.y = rest; s.landed = true; s.vy = 0; sfx.land(); } }
-    else { s.x = clamp(s.x + SV.shakeX*0.05*Math.random(), SV.x0+1, SV.x0+SV.n*SV.cw - s.w - 1); }
     s.pop = Math.max(0, s.pop - dt*1.6); s.jig = Math.max(0, s.jig - dt*5);
     if (s.landed && !s.revealed && SV.pourQ === 0){
       let mh = 0; for (let c=colOf(s.x); c<=colOf(s.x+s.w); c++) mh = Math.max(mh, SV.col[c]*4);
-      if (mh < s.h*0.45){ s.revealed = true; s.pop = 1; const it = s.it;
+      const covered = mh - (SV.meshY - s.y - s.h); // quanta sabbia copre l'oggetto, anche se poggia su un altro
+      if (covered < s.h*0.45){ s.revealed = true; s.pop = 1; const it = s.it;
         if (it.kind === 'tre'){ sfx.pop(it.tier); addLabel(s.x+s.w/2, s.y-8, (it.tier>=3?'!!! ':'')+it.name.toUpperCase()+' $'+it.value, it.tier>=2); }
         else if (it.kind === 'clump'){ sfx.pop(0); addLabel(s.x+s.w/2, s.y-8, 'CLUMP DI PIPÌ '+it.weight+'g'); }
         else { sfx.pop(0); addLabel(s.x+s.w/2, s.y-8, 'CACCA '+it.weight+'g'); } }
@@ -630,7 +673,7 @@ function drawSieve(){
   c.fillRect(L-10, SV.meshY-150, 13, 3); c.fillRect(R, SV.meshY-150, 13, 3);
   // items (under the heap)
   for (const s of SV.items){ const j = s.jig ? gauss()*3*s.jig : 0;
-    let p = s.p, x = s.x + j, y = s.y;
+    let p = s.p, x = Math.round(s.x + j), y = Math.round(s.y); // pixel interi: niente sprite a metà pixel
     if (s.pop > 0.5){ p = s.p + 1; x -= (s.it.bmp[0].length)/2; y -= s.it.bmp.length; }
     if (s.revealed && s.pop > 0.75){ c.fillRect(x-5, y-5, s.it.bmp[0].length*p+10, s.it.bmp.length*p+10); c.fillStyle = PAPER; drawBmp(c, s.it.bmp, x, y, p); c.fillStyle = INK; }
     else drawBmp(c, s.it.bmp, x, y, p);
