@@ -77,7 +77,7 @@ Stato: **primo draft giocabile** · File: [`index.html`](index.html) (unico file
 - **Profondità = rarità:** i tesori più profondi tendono a essere più rari. Per arrivarci bisogna scavare più volte nello stesso punto o comprare una paletta più profonda.
 - **La sabbia si esaurisce:** quella tolta non torna. Una cella sotto 0.8 cm è **vuota** (si vede il fondo): scavarci non rende quasi nulla, e i gatti la evitano finché c'è sabbia altrove.
 - **Piena al X%:** nella barra in alto, è la sabbia rimasta rispetto a quando la lettiera è stata riempita (100% a inizio partita).
-- **Ritmo dei gatti:** la percentuale moltiplica la velocità del loro timer: ×1 al 100%, ×0.5 al 50%, fino a un **minimo di ×0.1**. Così si può sempre guadagnare qualcosa per comprare sabbia nuova.
+- **Ritmo dei gatti:** la percentuale moltiplica la velocità del loro timer: ×1 al 100%, ×0.5 al 50%, fino a un **minimo di ×0.01** a lettiera vuota. I gatti in pratica smettono di venire: tenere la sabbia alta conta molto.
 - **Sabbia nuova:** si compra nel negozio a prezzo fisso ($20). Riempie la lettiera, lascia dov'erano gli oggetti ancora sepolti e **non** ne aggiunge: quelli nuovi li portano i gatti.
 
 ### 2.3 Il setaccio
@@ -148,7 +148,7 @@ livello = clamp(floor(s), 0, 4)
 - **Ogni 35–60 secondi** a lettiera piena (di più se c'è meno sabbia, vedi 2.2) ciascun gatto entra in un punto che ha ancora sabbia (miagolio, "…", poi "PLOP"):
   - lascia 1 o 2 oggetti tra cacche (55%) e clump di pipì, appena sotto la superficie, con il loro bozzo;
   - con probabilità `25% + 5% × cibo` lascia anche un tesoro poco profondo ("cose che ha ingoiato").
-- Non entrano se ci sono già troppi oggetti sepolti (0.12 per cella).
+- Non entrano se la lettiera ha già il massimo di oggetti sepolti (il tetto della lettiera, vedi sotto). Una visita non supera mai il tetto: gli oggetti in più non vengono lasciati.
 - Dopo gli oggetti iniziali, sono l'unica fonte di roba da trovare.
 
 ### 2.7 I limiti
@@ -158,7 +158,7 @@ Non c'è un limite agli scavi. A frenare il giocatore sono:
 - **la sabbia:** ogni scavo ne toglie, e meno sabbia c'è più i gatti rallentano (2.2);
 - **il setaccio:** ha una capienza; quando è pieno non si può scavare finché non lo si scuote (2.3).
 
-**Indicatore "Tesori"** (barra in alto): il numero di oggetti sepolti nella lettiera in quel momento. Conta tutti gli oggetti, anche cacche e clump di pipì. Il tetto della lettiera (0.12 per cella) è scritto nel tooltip: raggiunto quello, i gatti smettono di aggiungerne finché non si scava.
+**Indicatore "Tesori"** (barra in alto): oggetti sepolti / tetto della lettiera, per esempio `5/10`. Conta tutti gli oggetti, anche cacche e clump di pipì. Il tetto dipende dalla lettiera (10 · 20 · 35 · 60 · 100, vedi 2.8): quando è raggiunto i gatti non usano la lettiera finché non si scava. Un salvataggio fatto con le regole vecchie può superare il tetto (per esempio `35/10`): i gatti aspettano finché non si torna sotto.
 
 ### 2.8 Negozio (potenziamenti)
 
@@ -176,13 +176,15 @@ Non c'è un limite agli scavi. A frenare il giocatore sono:
 
 **Lettiere:**
 
-| Nome | Griglia | Profondità (H) | Densità oggetti |
-|---|---|---|---|
-| Vaschetta | 21×14 | 7 | ×1.0 |
-| Classica | 27×18 | 8 | ×1.15 |
-| Grande | 34×22 | 9.5 | ×1.3 |
-| Coperta XL | 42×26 | 11 | ×1.5 |
-| Vasca da bagno | 51×30 | 13 | ×1.8 |
+| Nome | Griglia | Profondità (H) | Densità oggetti | Tetto oggetti sepolti |
+|---|---|---|---|---|
+| Vaschetta | 21×14 | 7 | ×1.0 | 10 |
+| Classica | 27×18 | 8 | ×1.15 | 20 |
+| Grande | 34×22 | 9.5 | ×1.3 | 35 |
+| Coperta XL | 42×26 | 11 | ×1.5 | 60 |
+| Vasca da bagno | 51×30 | 13 | ×1.8 | 100 |
+
+Gli oggetti iniziali (0.028 per cella × densità: 8 · 16 · 27 · 46 · 77) non superano mai il tetto.
 
 Comprare una lettiera nuova la rigenera subito.
 
@@ -455,8 +457,8 @@ Tutte le costanti principali sono in cima allo script (`BOXES`, `UP`, `T`) o den
 | Probabilità tesoro nel clump di pipì | 28% + 8%·martelletto + 3%·cibo | `clumpChance` |
 | Costo sabbia nuova | $20 fisso | `SAND_COST` |
 | Cella vuota | sotto 0.8 cm | `EMPTY_H` |
-| Ritmo dei gatti | ×(sabbia rimasta), minimo ×0.1 | `catPace`, `CAT_MIN` |
-| Tetto oggetti sepolti | 0.12 per cella | `updateCat` |
+| Ritmo dei gatti | ×(sabbia rimasta), minimo ×0.01 | `catPace`, `CAT_MIN` |
+| Tetto oggetti sepolti | 10 · 20 · 35 · 60 · 100 per lettiera | `BOXES[].max`, `maxItems` |
 | Intervallo visite di ogni gatto | primo dopo 20–45 s, poi 35–60 s | `newBox`, `updateCat` |
 
 **Ritmo atteso a inizio partita:** scavi da 3×3×2 cm, uno per ogni setacciata. Ogni scavo su un bozzo rende circa $2–5, a volte un tesoro di livello 0–1. I primi acquisti (Larghezza $30, Profondità $45, un secondo gatto $60) arrivano in 1 o 2 cicli di scoop.
