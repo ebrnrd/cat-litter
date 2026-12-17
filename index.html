@@ -82,7 +82,7 @@ button:disabled{border-style:dashed;cursor:default}
       <div class="stat"><small>Paletta</small><b id="tool">3×3 / 2cm</b></div>
       <div class="stat"><small>Lettiera</small><b id="boxname">—</b></div>
       <div class="stat" title="Meno sabbia c'è, più di rado i gatti usano la lettiera"><small>Sabbietta</small><b id="fill">100%</b></div>
-      <div class="stat" title="Quanta roba è sepolta nella lettiera. Al 100% i gatti smettono di aggiungerne: scava!"><small>Tesori</small><b id="loot">0%</b></div>
+      <div class="stat" id="lootStat" title="Quanti oggetti sono sepolti nella lettiera"><small>Tesori</small><b id="loot">0</b></div>
     </div>
     <div id="boxWrap"><canvas id="box"></canvas></div>
     <div id="msg">Clicca sulla lettiera per scavare. I bozzi nascondono qualcosa.</div>
@@ -127,7 +127,7 @@ button:disabled{border-style:dashed;cursor:default}
     <h2>Come si gioca</h2>
     <p>Il tuo gatto seppellisce di tutto nella lettiera. Tu scavi, setacci e rivendi.</p>
     <div class="step"><span class="n">1</span><div><b>Scava.</b> Clicca un punto della lettiera per affondare la paletta. I <b>bozzi</b> in superficie nascondono qualcosa. Più scavi a fondo nello stesso punto, più rari sono i tesori, ma la sabbia intorno frana nella buca. La sabbia tolta non torna: dove finisce, non c'è più nulla da raccogliere.</div></div>
-    <div class="step"><span class="n">2</span><div><b>Setaccia.</b> Quello che raccogli finisce nel setaccio a destra. <b>Muovi il mouse</b> sopra il setaccio o sopra la lettiera, oppure <b>tieni premuto SPAZIO</b>, per scuoterlo: la sabbia cade e gli oggetti restano.</div></div>
+    <div class="step"><span class="n">2</span><div><b>Setaccia.</b> Quello che raccogli finisce nel setaccio a destra. <b>Muovi il mouse</b> sopra il setaccio o sopra la lettiera, oppure <b>tieni premuto SPAZIO</b>, per scuoterlo: la sabbia cade e gli oggetti restano. Puoi continuare a scavare finché il setaccio non è pieno.</div></div>
     <div class="step"><span class="n">3</span><div><b>Raccogli.</b> Clicca un oggetto per metterlo nel bottino. Se clicchi un <b>clump di pipì</b> scegli tu: metterlo nel bottino chiuso (guadagno sicuro) o picchiettarlo finché si apre: a volte dentro c'è un tesoro, a volte solo sabbia.</div></div>
     <div class="step"><span class="n">4</span><div><b>Vendi e migliora.</b> Vendi il bottino e compra una paletta più larga e profonda, una lettiera più grande e cibo migliore per il gatto (tesori più rari).</div></div>
     <div class="step"><span class="n">■</span><div><b>Gatti e sabbia.</b> Puoi scavare quanto vuoi, ma la roba da trovare la portano solo i gatti, e "Tesori" ti dice quanta ce n'è ancora sepolta. I gatti passano a lasciarti regalini: con più gatti (massimo 5) succede più spesso. <b>Meno sabbia c'è, più di rado vengono</b>: tieni d'occhio "Piena al" e compra <b>sabbia nuova</b> nel negozio.</div></div>
@@ -158,6 +158,10 @@ const UP = {
 const SAND_COST = 20;   // prezzo fisso della sabbia nuova
 const EMPTY_H = 0.8;    // cm: sotto questa altezza la cella è "vuota"
 const CAT_MIN = 0.1;    // ritmo minimo dei gatti a lettiera vuota (1 = piena)
+const SCOOP_MAX = 900;  // granelli massimi di uno scavo (1 cm di sabbia = 7 granelli)
+const SIEVE_MAX = 1200; // granelli massimi nel setaccio: si scava finché c'è posto
+const SIEVE_COL_MAX = 36; // altezza massima di una colonna del mucchio (il bordo del setaccio)
+const SIEVE_MIN_ROOM = 40; // sotto questo spazio libero il setaccio conta come pieno
 const T = [
   {k:'kibble', n:'Croccantino',  v:1,   t:0, b:['.##.','####','####','.##.']},
   {k:'band',   n:'Elastico',     v:2,   t:0, b:['.####.','#....#','#....#','.####.']},
@@ -352,12 +356,16 @@ boxC.addEventListener('pointerleave', () => { if (B) B.hover = null; });
 boxC.addEventListener('pointerdown', e => {
   setHover(e);
   if (!B || !B.hover) return;
-  if (sieveBusy()){ msg('Il setaccio è ancora pieno: scuotilo!'); sfx.meh(); return; }
+  if (sieveFull()){ msg('Il setaccio è pieno: scuotilo per fare spazio!'); sfx.meh(); return; }
   scoop(B.hover);
 });
 function scoop(f){
+  // la paletta prende solo la sabbia che entra nel setaccio: part riduce lo scavo in proporzione
   const depth = val('depth'); let V = 0; const caught = [];
-  for (let y=f.y0;y<f.y0+f.h;y++) for (let x=f.x0;x<f.x0+f.w;x++){ const i = y*B.w+x; const r = Math.min(B.hg[i], depth); B.hg[i] -= r; V += r; }
+  for (let y=f.y0;y<f.y0+f.h;y++) for (let x=f.x0;x<f.x0+f.w;x++) V += Math.min(B.hg[y*B.w+x], depth);
+  const want = Math.min(SCOOP_MAX, Math.round(V*7)), grains = Math.min(want, sieveRoom()), part = want ? grains/want : 1;
+  for (let y=f.y0;y<f.y0+f.h;y++) for (let x=f.x0;x<f.x0+f.w;x++){ const i = y*B.w+x; B.hg[i] -= Math.min(B.hg[i], depth)*part; }
+  V *= part;
   B.items = B.items.filter(it => {
     const inside = it.x >= f.x0-0.3 && it.x < f.x0+f.w+0.3 && it.y >= f.y0-0.3 && it.y < f.y0+f.h+0.3;
     if (inside && it.z >= cellH(it.x, it.y) - 0.35){ caught.push(it); return false; } return true;
@@ -365,9 +373,10 @@ function scoop(f){
   B.fx = {f, t:0.3};
   for (let k=0;k<Math.min(60, V*2);k++) B.parts.push({x:(f.x0+Math.random()*f.w)*B.cs, y:(f.y0+Math.random()*f.h)*B.cs, vx:gauss()*3, vy:-rnd(2,6), t:rnd(0.3,0.6)});
   sfx.scoop();
-  if (V < 0.2 && !caught.length){ msg('Qui la sabbia è finita. Niente.'); }
+  if (part < 0.95) msg('Il setaccio è quasi pieno: ci stava solo ' + (part < 0.5 ? 'un po\' di' : 'parte della') + ' paletta.' + (caught.length ? ' E qualcosa di pesante…' : ''));
+  else if (V < 0.2 && !caught.length){ msg('Qui la sabbia è finita. Niente.'); }
   else msg(caught.length ? 'Qualcosa di pesante nella paletta…' : 'Solo sabbia… forse.');
-  loadSieve(V, caught); updateStats();
+  loadSieve(grains, caught); updateStats();
 }
 
 // ================= SIEVE =================
@@ -376,12 +385,25 @@ const SV = {W:348, H:270, meshY:184, x0:6, cw:6, n:56, col:new Int16Array(56), b
 const colX = c => SV.x0 + c*SV.cw;
 const colOf = x => clamp(Math.floor((x - SV.x0)/SV.cw), 0, SV.n-1);
 function heapTotal(){ let s = 0; for (let c=0;c<SV.n;c++) s += SV.col[c]; return s; }
+// sabbia nel setaccio, in granelli: mucchio + quella da versare + quella in caduta sopra la rete
+const sieveLoad = () => heapTotal() + SV.pourQ + SV.parts.reduce((a, p) => a + !p.out, 0);
+const sieveRoom = () => Math.max(0, SIEVE_MAX - sieveLoad());
+const sieveFull = () => sieveRoom() < SIEVE_MIN_ROOM;
 function sieveBusy(){ return SV.pourQ > 0 || heapTotal() > 0 || SV.parts.some(p => !p.out) || SV.items.some(s => !s.landed); }
-function loadSieve(V, items){
-  collectAll(true);
-  SV.pourQ = Math.min(900, Math.round(V*7)); SV.pourCx = SV.W/2 + gauss()*50; SV.bot.fill(0);
+function loadSieve(grains, items){ // la sabbia nuova si aggiunge a quella già nel setaccio
+  if (!sieveBusy()) SV.bot.fill(0); // setaccio vuoto: si riparte con un mucchietto pulito sotto
+  // gli oggetti già scoperti si raccolgono da soli, tranne i clump di pipì: lì decide il giocatore
+  const auto = s => s.revealed && s.it.kind !== 'clump', done = SV.items.filter(auto), left = SV.items.filter(s => !auto(s));
+  SV.items = done; collectAll(true); SV.items = left;
+  SV.pourQ += grains; SV.pourCx = SV.W/2 + gauss()*50;
   items.forEach((it, i) => { const p = 5, w = it.bmp[0].length*p, h = it.bmp.length*p;
     SV.items.push({it, p, w, h, x:clamp(SV.pourCx + gauss()*90 - w/2, SV.x0+2, SV.x0+SV.n*SV.cw-w-2), y:-h - i*25 - rnd(10,60), vy:0, landed:false, revealed:false, pop:0, jig:0}); });
+}
+// un granello si posa sulla colonna c; se è già al bordo scivola sulla colonna libera più vicina, così non si perde
+function landGrain(c){
+  if (SV.col[c] < SIEVE_COL_MAX){ SV.col[c]++; return; }
+  const s = Math.random() < 0.5 ? 1 : -1;
+  for (let d=1; d<SV.n; d++) for (const cc of [c + d*s, c - d*s]) if (cc >= 0 && cc < SV.n && SV.col[cc] < SIEVE_COL_MAX){ SV.col[cc]++; return; }
 }
 function addLabel(x, y, txt, big){ SV.labels.push({x, y, txt, t:1.8, big}); }
 function drainOne(){
@@ -409,7 +431,7 @@ function updateSieve(dt){
     if (d > thr){ SV.col[c]--; SV.col[c+1]++; } else if (d < -thr){ SV.col[c]++; SV.col[c+1]--; } }
   // particles
   for (const p of SV.parts){ p.vy += 0.35; p.x += p.vx; p.y += p.vy; const c = colOf(p.x);
-    if (!p.out){ const top = SV.meshY - SV.col[c]*4; if (p.y >= top){ SV.col[c] = Math.min(40, SV.col[c]+1); p.dead = true; } }
+    if (!p.out){ const top = SV.meshY - SV.col[c]*4; if (p.y >= top){ landGrain(c); p.dead = true; } }
     else { if (p.y >= SV.H - SV.bot[c]*3 - 3){ SV.bot[c] = Math.min(16, SV.bot[c]+1); p.dead = true; } } }
   SV.parts = SV.parts.filter(p => !p.dead);
   // items
@@ -428,7 +450,8 @@ function updateSieve(dt){
   for (const l of SV.labels){ l.t -= dt; l.y -= dt*14; } SV.labels = SV.labels.filter(l => l.t > 0);
   document.getElementById('bTake').disabled = !SV.items.some(s => s.revealed);
   const busy = heapTotal() > 0;
-  document.getElementById('sHint').textContent = busy ? '▶ Muovi il mouse qui o sulla lettiera, o tieni SPAZIO ◀'
+  document.getElementById('sHint').textContent = sieveFull() ? '▶ Setaccio pieno! Scuotilo per scavare ancora ◀'
+    : busy ? '▶ Muovi il mouse qui o sulla lettiera, o tieni SPAZIO ◀'
     : SV.items.some(s => s.it.kind === 'clump') ? 'Clicca il clump di pipì: lo apri o lo vendi?'
     : SV.items.length ? 'Clicca gli oggetti per raccoglierli' : 'Setaccio vuoto · scava nella lettiera';
 }
@@ -575,7 +598,7 @@ function drawBox(dt){
   for (const q of B.parts){ q.vy += 0.4; q.x += q.vx; q.y += q.vy; q.t -= dt; c.fillRect(ox+q.x, oy+q.y, 3, 3); }
   B.parts = B.parts.filter(q => q.t > 0);
   // hover
-  if (B.hover){ const f = B.hover, busy = sieveBusy();
+  if (B.hover){ const f = B.hover, busy = sieveFull();
     c.fillStyle = INK; dashRect(c, ox+f.x0*cs-2, oy+f.y0*cs-2, f.w*cs+4, f.h*cs+4, busy ? 2 : 6);
     if (!busy){ c.fillRect(ox+f.x0*cs + f.w*cs/2 - 1, oy+f.y0*cs+f.h*cs+2, 3, cs*1.6); } }
   // cats: quelli a riposo stanno in colonna a destra
@@ -643,7 +666,8 @@ function sandRow(){
 let sandKey = '';
 function updateSand(){ // indicatore, avviso e bottone quando cambia lo stato della sabbia
   measureSand(); const t = Math.round(B.fill*100) + '%'; if ($('fill').textContent !== t) $('fill').textContent = t;
-  const l = Math.min(100, Math.round(B.items.length/maxItems()*100)) + '%'; if ($('loot').textContent !== l) $('loot').textContent = l;
+  const l = String(B.items.length); if ($('loot').textContent !== l){ $('loot').textContent = l;
+    $('lootStat').title = 'Oggetti sepolti nella lettiera (cacche, clump di pipì e tesori). Oltre ' + maxItems() + ' i gatti smettono di aggiungerne: scava!'; }
   const k = [B.fill < 0.5, sandNeeded()].join(); if (k === sandKey) return;
   if (B.fill < 0.5 && !sandKey.startsWith('true')) msg('Poca sabbia: i gatti vengono sempre meno. Serve sabbia nuova!');
   sandKey = k; renderUI();

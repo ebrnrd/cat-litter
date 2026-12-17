@@ -90,9 +90,9 @@ Il setaccio è un piccolo spazio fisico nel pannello laterale.
    - il setaccio oscilla, il mucchio si allarga e i granelli cadono dalla rete, accumulandosi in un mucchietto sotto;
    - c'è anche un setacciamento passivo lento, che migliora col potenziamento *Setaccio*.
 3. **Scoperta:** quando il mucchio sopra un oggetto scende sotto metà della sua altezza, l'oggetto viene **rivelato** con un lampo (colori invertiti), un piccolo ingrandimento, un'etichetta con nome e valore e un arpeggio sonoro.
-4. **Raccolta:** si clicca l'oggetto, oppure si usa *Raccogli tutto*. Se si fa un nuovo scavo, quello che è rimasto nel setaccio viene raccolto in automatico.
+4. **Raccolta:** si clicca l'oggetto, oppure si usa *Raccogli tutto*. Quando si fa un nuovo scavo, gli oggetti già scoperti vengono raccolti in automatico, tranne i clump di pipì (si decide sempre a mano se aprirli). Gli oggetti ancora sepolti restano dove sono.
 
-Finché il setaccio contiene sabbia non si può scavare di nuovo. Così il giocatore è spinto a setacciare.
+Si può scavare anche con la sabbia ancora nel setaccio: quella nuova si **aggiunge** al mucchio. Il setaccio però ha una **capienza** (1200 granelli, `SIEVE_MAX`, contando anche quelli in versamento). Se lo spazio non basta per uno scavo intero, la paletta prende solo la parte che ci sta e il resto della sabbia rimane nella lettiera. Quando lo spazio libero scende sotto 40 granelli il setaccio è **pieno**: non si scava finché non lo si scuote, e la riga sotto il setaccio lo segnala. Così scavare tanto ha senso solo se si setaccia altrettanto in fretta, e il potenziamento *Setaccio* (setacciamento automatico) diventa più utile.
 
 ### 2.4 Oggetti
 
@@ -156,9 +156,9 @@ livello = clamp(floor(s), 0, 4)
 Non c'è un limite agli scavi. A frenare il giocatore sono:
 - **i timer dei gatti:** gli oggetti nuovi arrivano solo con le loro visite;
 - **la sabbia:** ogni scavo ne toglie, e meno sabbia c'è più i gatti rallentano (2.2);
-- **il setaccio:** finché contiene sabbia non si può scavare di nuovo.
+- **il setaccio:** ha una capienza; quando è pieno non si può scavare finché non lo si scuote (2.3).
 
-**Indicatore "Tesori"** (barra in alto): oggetti sepolti diviso il tetto della lettiera (0.12 per cella), da 0% a 100%. Al 100% i gatti smettono di aggiungerne finché non si scava. Conta tutti gli oggetti, anche cacche e clump di pipì.
+**Indicatore "Tesori"** (barra in alto): il numero di oggetti sepolti nella lettiera in quel momento. Conta tutti gli oggetti, anche cacche e clump di pipì. Il tetto della lettiera (0.12 per cella) è scritto nel tooltip: raggiunto quello, i gatti smettono di aggiungerne finché non si scava.
 
 ### 2.8 Negozio (potenziamenti)
 
@@ -270,7 +270,7 @@ Tutti i suoni sono sintetizzati con la Web Audio API, senza file audio. L'`Audio
   SOUND            AudioContext, noise(), tone(), sfx.*
   ITEMS            poopBmp, blob, pickTier, makeTreasure, genItem, bump
   BOX              newBox, packBox, startBox, buySand, relax, layout, footprint, input, scoop
-  SIEVE            SV, loadSieve, drainOne, updateSieve, input, collectAll
+  SIEVE            SV, sieveLoad/Room/Full, loadSieve, landGrain, drainOne, updateSieve, input, collectAll
   CLUMP DI PIPÌ    CL, openClump, hitClump, keepClump, endClump, drawClump
   DRAW             drawBmp, drawBox, drawSieve, strokeRect, dashRect
   UI               updateStats, renderUI (HTML di bottino, negozio, catalogo), click
@@ -389,17 +389,19 @@ per ogni coppia di celle adiacenti (i, j):
 ### 7.3 Scavo (`scoop`)
 
 1. Si calcola l'area L×L centrata sulla cella cliccata e la si tiene dentro la lettiera (`footprint`).
-2. Per ogni cella: `r = min(h, profondità)`, poi `h −= r`. Il volume raccolto è `V = Σr`.
+2. Per ogni cella: `r = min(h, profondità)`; il volume possibile è `V = Σr` e i granelli voluti sono `min(SCOOP_MAX, round(V × 7))`. Se il setaccio ha meno spazio (`sieveRoom()`), si prende solo la frazione `parte = granelli che entrano / granelli voluti`: ogni cella perde `r × parte`.
 3. Un oggetto è **preso** se il suo centro è nell'area (±0.3) **e** `z ≥ altezza_dopo − 0.35`, cioè se lo scavo è arrivato al suo livello.
 4. Effetti: rettangolo che si allarga, schizzi di granelli, suono.
-5. `loadSieve(V, presi)`.
+5. `loadSieve(granelli, presi)`: i granelli si aggiungono a quelli da versare (`pourQ`), gli oggetti scoperti (tranne i clump di pipì) vanno nel bottino.
+
+Lo scavo è bloccato quando `sieveFull()`, cioè quando restano meno di `SIEVE_MIN_ROOM` granelli di spazio. Il carico del setaccio (`sieveLoad()`) è mucchio + `pourQ` + granelli in caduta sopra la rete.
 
 ### 7.4 Setaccio
 
-- **Granelli:** `min(900, round(V × 7))`, versati a 16 per frame, centrati su un punto casuale.
+- **Granelli:** `min(900, round(V × 7))` per scavo (meno se il setaccio è quasi pieno), versati a 16 per frame, centrati su un punto casuale nuovo a ogni scavo. Nel setaccio ci stanno al massimo `SIEVE_MAX` = 1200 granelli.
 - **Fisica dei granelli:**
   - gravità di 0.35 per frame;
-  - sopra la rete, un granello si ferma sulla cima della sua colonna (`col[c]++`, massimo 40);
+  - sopra la rete, un granello si ferma sulla cima della sua colonna (`landGrain`, massimo `SIEVE_COL_MAX` = 36, il bordo del setaccio); se la colonna è già al massimo, il granello scivola sulla colonna libera più vicina, così la sabbia versata non si perde;
   - sotto la rete, cade sul mucchietto (`bot[c]++`, massimo 16).
 - **Scorrimento del mucchio:**
   - se due colonne vicine differiscono più della soglia (2, oppure 1 quando si scuote), un granello passa dalla più alta alla più bassa;
@@ -439,7 +441,9 @@ Tutte le costanti principali sono in cima allo script (`BOXES`, `UP`, `T`) o den
 | z cacca / clump di pipì / tesoro | H−[0.6,2.6] · H·[0.25,0.9] · H·(1−df)·0.92 | `genItem` |
 | Soglia di frana R | 1.05 (passo 0.22, 2 passaggi per frame) | `relax` |
 | Tolleranza di presa | area ±0.3, z ≥ h−0.35 | `scoop` |
-| Granelli per cm³ | 7 (massimo 900) | `loadSieve` |
+| Granelli per cm³ | 7 (massimo 900 per scavo) | `SCOOP_MAX`, `scoop` |
+| Capienza del setaccio | 1200 granelli, pieno sotto 40 di spazio | `SIEVE_MAX`, `SIEVE_MIN_ROOM` |
+| Altezza massima del mucchio | 36 righe per colonna | `SIEVE_COL_MAX` |
 | Probabilità tesoro nel clump di pipì | 28% + 8%·martelletto + 3%·cibo | `clumpChance` |
 | Costo sabbia nuova | $20 fisso | `SAND_COST` |
 | Cella vuota | sotto 0.8 cm | `EMPTY_H` |
